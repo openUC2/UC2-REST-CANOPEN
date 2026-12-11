@@ -655,8 +655,8 @@ class Galvo:
         Configure and start a raster (full XY) scan.
 
         Mirrors the firmware DeviceRouter::handleGalvoAct "config" path: writes
-        all scan parameters via SDO, computes x_step / y_step from the ranges and
-        step counts, then issues CMD_RASTER.
+        all scan parameters via SDO (the window edge exactly, see
+        _send_window_edge), then issues CMD_RASTER.
 
         Args:
             x_min/x_max/y_min/y_max: scan bounding box in DAC counts (0..4095)
@@ -681,11 +681,9 @@ class Galvo:
         #   GALVO_D_STEPS_PIXEL (0x2608) -> line_settle_samples
         self._sdo.write_u16(nid, OD.GALVO_D_STEPS_LINE, 0, 1 if bidirectional else 0)
         self._sdo.write_u16(nid, OD.GALVO_D_STEPS_PIXEL, 0, line_settle_samples)
-        # Compute per-step deltas the same way the firmware does.
-        if nx > 0:
-            self._sdo.write_i32(nid, OD.GALVO_X_STEP, 0, (x_max - x_min) // nx)
-        if ny > 0:
-            self._sdo.write_i32(nid, OD.GALVO_Y_STEP, 0, (y_max - y_min) // ny)
+        # Window far edge, exact: step 0 = read x_max/y_max from
+        # GALVO_TARGET_POSITION sub 1/2 (an integer step shrank the window).
+        self._send_window_edge(nid, x_max=x_max, y_max=y_max)
         self._sdo.write_u8(nid, OD.GALVO_COMMAND_WORD, 0, self.CMD_RASTER)
 
     def line_scan(self, x_min: int = 500, x_max: int = 3500,
@@ -700,9 +698,18 @@ class Galvo:
         self._sdo.write_u16(nid, OD.GALVO_N_STEPS_LINE, 0, nx)
         self._sdo.write_u32(nid, OD.GALVO_SCAN_SPEED, 0, sample_period_us)
         self._sdo.write_u8(nid, OD.GALVO_CAMERA_TRIGGER_MODE, 0, enable_trigger)
-        if nx > 0:
-            self._sdo.write_i32(nid, OD.GALVO_X_STEP, 0, (x_max - x_min) // nx)
+        self._send_window_edge(nid, x_max=x_max)
         self._sdo.write_u8(nid, OD.GALVO_COMMAND_WORD, 0, self.CMD_LINE)
+
+    def _send_window_edge(self, nid: int, x_max: int, y_max: Optional[int] = None):
+        """x_max/y_max go into GALVO_TARGET_POSITION sub 1/2 with the step set
+        to 0. Needs uc2-ESP firmware from 2026-11-19 on; older satellites
+        reject a step of 0 and do not start the scan."""
+        self._sdo.write_i32(nid, OD.GALVO_TARGET_POSITION, 1, x_max)
+        self._sdo.write_i32(nid, OD.GALVO_X_STEP, 0, 0)
+        if y_max is not None:
+            self._sdo.write_i32(nid, OD.GALVO_TARGET_POSITION, 2, y_max)
+            self._sdo.write_i32(nid, OD.GALVO_Y_STEP, 0, 0)
 
     def stop(self, node_id: Optional[int] = None):
         """Stop any active scan / motion."""

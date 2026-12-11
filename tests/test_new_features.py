@@ -140,9 +140,11 @@ def test_galvo_raster_scan_maps_like_firmware():
     # reused transport slots
     assert _find(sdo.writes, OD.GALVO_D_STEPS_LINE) == ("u16", 1)   # bidirectional
     assert _find(sdo.writes, OD.GALVO_D_STEPS_PIXEL) == ("u16", 2)  # line_settle_samples
-    # step deltas computed the firmware way: (max-min)//n
-    assert _find(sdo.writes, OD.GALVO_X_STEP) == ("i32", (3500 - 500) // 256)
-    assert _find(sdo.writes, OD.GALVO_Y_STEP) == ("i32", (3500 - 500) // 128)
+    # exact window edge in the target position, step 0 as the marker
+    assert ("i32", 30, OD.GALVO_TARGET_POSITION, 1, 3500) in sdo.writes
+    assert ("i32", 30, OD.GALVO_TARGET_POSITION, 2, 3500) in sdo.writes
+    assert _find(sdo.writes, OD.GALVO_X_STEP) == ("i32", 0)
+    assert _find(sdo.writes, OD.GALVO_Y_STEP) == ("i32", 0)
     # raster command issued last
     assert sdo.writes[-1] == ("u8", 30, OD.GALVO_COMMAND_WORD, 0, Galvo.CMD_RASTER)
 
@@ -152,7 +154,8 @@ def test_galvo_line_and_stop():
     g = Galvo(sdo)
     g.line_scan(x_min=100, x_max=900, y=2000, nx=200, node_id=30)
     assert sdo.writes[-1] == ("u8", 30, OD.GALVO_COMMAND_WORD, 0, Galvo.CMD_LINE)
-    assert _find(sdo.writes, OD.GALVO_X_STEP) == ("i32", (900 - 100) // 200)
+    assert ("i32", 30, OD.GALVO_TARGET_POSITION, 1, 900) in sdo.writes
+    assert _find(sdo.writes, OD.GALVO_X_STEP) == ("i32", 0)
     g.stop(node_id=30)
     assert sdo.writes[-1] == ("u8", 30, OD.GALVO_COMMAND_WORD, 0, Galvo.CMD_STOP)
 
